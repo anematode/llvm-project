@@ -1753,6 +1753,24 @@ template <typename T> inline Exact_match<T> m_Exact(const T &SubPattern) {
 // Matchers for CmpInst classes
 //
 
+template <typename Class>
+inline CmpPredicate getCmpPredicateOf(const Class *I) {
+  if constexpr (std::is_same_v<Class, ICmpInst>)
+    return I->getCmpPredicate();
+  else if constexpr (std::is_same_v<Class, FCmpInst>)
+    return I->getPredicate();
+  else
+    return CmpPredicate::get(I);
+}
+
+inline bool cmpPredicatesMatch(CmpPredicate A, CmpPredicate B) {
+  if (A.dropSameSign() == B.dropSameSign())
+    return true;
+  if (!A.hasSameSign() && !B.hasSameSign())
+    return false;
+  return CmpPredicate::getMatching(A, B).has_value();
+}
+
 template <typename LHS_t, typename RHS_t, typename Class,
           bool Commutable = false>
 struct CmpClass_match {
@@ -1771,7 +1789,7 @@ struct CmpClass_match {
     if (auto *I = dyn_cast<Class>(V)) {
       if (L.match(I->getOperand(0)) && R.match(I->getOperand(1))) {
         if (Predicate)
-          *Predicate = CmpPredicate::get(I);
+          *Predicate = getCmpPredicateOf(I);
         return true;
       }
       if (Commutable && L.match(I->getOperand(1)) &&
@@ -1832,12 +1850,12 @@ struct SpecificCmpClass_match {
 
   template <typename OpTy> bool match(OpTy *V) const {
     if (auto *I = dyn_cast<Class>(V)) {
-      if (CmpPredicate::getMatching(CmpPredicate::get(I), Predicate) &&
+      if (cmpPredicatesMatch(getCmpPredicateOf(I), Predicate) &&
           L.match(I->getOperand(0)) && R.match(I->getOperand(1)))
         return true;
       if constexpr (Commutable) {
-        if (CmpPredicate::getMatching(CmpPredicate::get(I),
-                                      CmpPredicate::getSwapped(Predicate)) &&
+        if (cmpPredicatesMatch(getCmpPredicateOf(I),
+                               CmpPredicate::getSwapped(Predicate)) &&
             L.match(I->getOperand(1)) && R.match(I->getOperand(0)))
           return true;
       }
